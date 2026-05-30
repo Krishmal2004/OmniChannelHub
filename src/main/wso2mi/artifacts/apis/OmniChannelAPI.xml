@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<api context="/omni" name="OmniChannelAPI" xmlns="http://ws.apache.org/ns/synapse">
+    <resource methods="POST" uri-template="/checkout">
+        <inSequence>
+            <property expression="json-eval($.item)" name="itemCode" scope="default" type="STRING"/>
+            <property expression="json-eval($.amount)" name="paymentAmount" scope="default" type="STRING"/>
+            
+            <property name="HTTP_METHOD" scope="axis2" type="STRING" value="GET"/>
+            <property expression="fn:concat('/inventory/', get-property('itemCode'))" name="REST_URL_POSTFIX" scope="axis2" type="STRING"/>
+            <call>
+                <endpoint>
+                    <http uri-template="http://localhost:3000"/>
+                </endpoint>
+            </call>
+            
+            <payloadFactory media-type="json">
+                <format>{"amount": $1}</format>
+                <args>
+                    <arg evaluator="xml" expression="get-property('paymentAmount')"/>
+                </args>
+            </payloadFactory>
+            <property name="HTTP_METHOD" scope="axis2" type="STRING" value="POST"/>
+            <property name="REST_URL_POSTFIX" scope="axis2" type="STRING" value="/payment"/>
+            <call>
+                <endpoint>
+                    <http uri-template="http://localhost:3000"/>
+                </endpoint>
+            </call>
+            
+            <payloadFactory media-type="json">
+                <format>{"action": "update_purchase", "item": "$1"}</format>
+                <args>
+                    <arg evaluator="xml" expression="get-property('itemCode')"/>
+                </args>
+            </payloadFactory>
+            <property name="REST_URL_POSTFIX" scope="axis2" type="STRING" value="/crm/update"/>
+            <call>
+                <endpoint>
+                    <http uri-template="http://localhost:3000"/>
+                </endpoint>
+            </call>
+            
+            <payloadFactory media-type="json">
+                <format>
+                    {
+                        "status": "Success! Checkout complete.",
+                        "purchasedItem": "$1"
+                    }
+                </format>
+                <args>
+                    <arg evaluator="xml" expression="get-property('itemCode')"/>
+                </args>
+            </payloadFactory>
+            <respond/>
+        </inSequence>
+        <outSequence/>
+        
+        <faultSequence>
+            <log level="custom">
+                <property name="Message" value="An error occurred during the checkout orchestration."/>
+                <property expression="get-property('ERROR_CODE')" name="ErrorCode"/>
+                <property expression="get-property('ERROR_MESSAGE')" name="ErrorMessage"/>
+            </log>
+            
+            <payloadFactory media-type="json">
+                <format>
+                    {
+                        "status": "Failed",
+                        "error": "Checkout could not be completed. Please try again.",
+                        "systemDetails": "$1"
+                    }
+                </format>
+                <args>
+                    <arg evaluator="xml" expression="get-property('ERROR_MESSAGE')"/>
+                </args>
+            </payloadFactory>
+            
+            <property name="HTTP_SC" scope="axis2" type="STRING" value="500"/>
+            <respond/>
+        </faultSequence>
+    </resource>
+</api>
